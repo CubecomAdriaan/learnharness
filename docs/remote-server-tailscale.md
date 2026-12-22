@@ -249,13 +249,84 @@ networking (`TS_USERSPACE=true` in the compose file).
 5. Docker Desktop starts only after you sign in. See
    [Start on boot](#start-on-boot) and [Stay awake](#stay-awake) for macOS.
 
+#### C5. Proxmox VE
+
+Run the stack in a virtual machine, not in an LXC container: Docker in LXC
+needs extra settings (nesting) and can break after a Proxmox upgrade.
+
+The community **Docker VM** script creates the VM, installs Docker with the
+compose plugin, and turns on start at boot. It is a third-party script that
+runs as root on the Proxmox host. Read
+[its source](https://github.com/community-scripts/ProxmoxVE/blob/main/vm/docker-vm.sh)
+first.
+
+1. In the Proxmox web UI, select your node, open **Shell** and run:
+   ```sh
+   bash -c "$(curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/vm/docker-vm.sh)"
+   ```
+2. Select **Advanced** settings. The script's defaults (10 GB disk, 4 GB of
+   RAM) are tight for the image build. Use these values and keep the default
+   for everything else:
+
+   | Setting | Value |
+   |---|---|
+   | Operating system | Debian 13 |
+   | Cloud-Init | no |
+   | Machine type | q35 |
+   | Disk size | `40G` |
+   | CPU model | Host |
+   | CPU cores | 4 |
+   | RAM | 6144 (MiB) |
+
+   Without Cloud-Init, use Debian: the script always turns Cloud-Init on for
+   Ubuntu.
+3. Open the VM's **Console** in Proxmox. It logs you in as `root` without a
+   password. Install git and check the VM:
+   ```sh
+   apt update && apt install -y git
+   docker compose version
+   docker buildx version
+   df -h /
+   free -h
+   ```
+   Both `docker` commands must print a version. If Docker is missing, the
+   script may still be installing it on the first boot: see
+   `/var/log/install-docker.log` in the VM.
+4. Optional: to use SSH, set a strong `root` password and start the SSH server
+   in the console:
+   ```sh
+   passwd
+   apt install -y openssh-server
+   ssh-keygen -A
+   systemctl restart ssh
+   ip -4 addr
+   ```
+   Then connect with `ssh root@<VM IP>`. If the login is refused, set
+   `PermitRootLogin yes` and `PasswordAuthentication yes` in
+   `/etc/ssh/sshd_config` and restart `ssh`. Do not forward port 22 to the VM
+   on your router.
+5. Continue with step D (Linux commands). As `root` you do not need `sudo`,
+   and the stack folder is `/root/learnharness-server`.
+6. After the build you can shut the VM down and lower its memory to 2 GB.
+   Raise it again before you build an update.
+
+To create the VM by hand instead, use the same sizes with a Debian or Ubuntu
+Server amd64 image, do C1 in the VM, and turn on **Options → Start at boot**.
+
+The console login stays automatic, also after you set a password: anyone who can
+open the VM's console in Proxmox is `root` in the VM.
+
+The Proxmox host must stay on and awake; the VM needs no sleep settings.
+Proxmox backups and snapshots of the VM contain your API keys and the Tailscale
+machine key. Keep them private.
+
 ### D. Get the files
 
 Linux and macOS:
 
 ```sh
 mkdir -p ~/learnharness-server && cd ~/learnharness-server
-git clone --branch remote-tailscale https://github.com/nadelacruz-00/learnharness.git src
+git clone --branch remote-tailscale https://github.com/CubecomAdriaan/learnharness.git src
 cp src/deploy/compose.example.yml compose.yml
 mkdir -p tailscale && cp src/deploy/tailscale/serve.json tailscale/serve.json
 cp src/deploy/compose.env.example .env
@@ -269,7 +340,7 @@ files that go into the image:
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\learnharness-server" | Out-Null
 Set-Location "$HOME\learnharness-server"
-git clone -c core.autocrlf=false --branch remote-tailscale https://github.com/nadelacruz-00/learnharness.git src
+git clone -c core.autocrlf=false --branch remote-tailscale https://github.com/CubecomAdriaan/learnharness.git src
 Copy-Item src\deploy\compose.example.yml compose.yml
 New-Item -ItemType Directory -Force tailscale | Out-Null
 Copy-Item src\deploy\tailscale\serve.json tailscale\serve.json
@@ -312,7 +383,7 @@ amd64 machine, and the reverse.
 2. If the Next build stops once with a security-upgrade notice from Next, run
    the same command again. Do not run the upgrade that it suggests.
 3. If the build stops with an out-of-memory error, give Docker more memory or
-   add swap (step C2, C3 or C4).
+   add swap (step C2, C3, C4 or C5).
 
 ### G. First start and health check
 
@@ -380,6 +451,21 @@ node scripts/data-archive.mjs export ~/.config/LearnHarness/data learnharness-da
 curl -X POST --data-binary @learnharness-data.tar.gz -H 'Content-Type: application/gzip' \
   https://learnharness.tail1234.ts.net/api/data/import
 ```
+
+On Windows (PowerShell; use `curl.exe`, not `curl`):
+
+```powershell
+$src = "$env:APPDATA\LearnHarness\data"
+$out = "$HOME\learnharness-data.tar.gz"
+node scripts/data-archive.mjs export $src $out
+curl.exe -X POST --data-binary "@$out" -H "Content-Type: application/gzip" https://learnharness.tail1234.ts.net/api/data/import
+```
+
+Close the local LearnHarness before the export. These paths are the desktop
+app's data folder. If you ran LearnHarness from a source checkout, its data is
+in the `data` folder of that checkout. An import replaces the server's data and
+does not merge, so choose one folder. The export does not overwrite an existing
+archive: delete the old file first.
 
 No token is needed: Serve identifies your device. Add `?replace=1` to the URL
 to replace data that is already on the server (the server keeps a backup).
@@ -473,6 +559,8 @@ The screen can still turn off; only system sleep must be off.
   Docker starts, unless you stopped them with `docker compose stop`.
 - **Linux (Docker Engine):** `sudo systemctl enable docker` (step C1). The
   server is back after a reboot without a login.
+- **Proxmox VE:** the VM must also start with the host: **Options → Start at
+  boot** (the script in step C5 turns it on).
 - **Windows and macOS (Docker Desktop):** Docker Desktop starts at **sign-in**
   (steps C3/C4). After a reboot the server is off until a user signs in. On a
   machine that is only a server, you can turn on automatic sign-in (macOS:
@@ -597,7 +685,7 @@ and API keys are on a provider's machine.
 | Sidecar log asks for a login URL | No valid auth key and no saved state. Put a new key in `.env` (step E1) and run `docker compose up -d`. |
 | Server is gone from the tailnet after months | Key expiry. Disable key expiry for the machine (step G6), then re-authenticate with a new auth key. |
 | Desktop app: "Cannot reach the server … Is Tailscale connected" | Start Tailscale on that computer. Test with `curl https://learnharness.tail1234.ts.net/api/health`. |
-| Build fails with out of memory, or "Killed" | Give Docker more memory (C3, C4) or add swap (C2). |
+| Build fails with out of memory, or "Killed" | Give Docker more memory (C3, C4), give the VM more memory (C5) or add swap (C2). |
 | Build fails on Windows with `\r` or "bad interpreter" errors | The checkout has Windows line endings. Clone again with `-c core.autocrlf=false` (step D). |
 | `exec format error` when the app starts | The image was built on another architecture. Build on the machine that runs it (step F). |
 | Import fails with `truncated` | The archive is larger than 26 MB. Use the server-side import in step H. |
