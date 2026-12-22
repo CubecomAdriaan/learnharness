@@ -131,7 +131,7 @@ async function readArchiveBody(request: Request, maxBytes: number): Promise<Buff
 
 function chatIds(dataDir: string): string[] {
 	try {
-		return fs.readdirSync(path.join(dataDir, "chats")).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
+		return fs.readdirSync(path.join(/* turbopackIgnore: true */ dataDir, "chats")).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
 	} catch {
 		return [];
 	}

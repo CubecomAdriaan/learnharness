@@ -278,7 +278,7 @@ export function extractArchive(buffer, targetDir, options = {}) {
  * @returns {{ chats: number }}
  */
 export function checkDataDir(dir) {
-	const chatsDir = path.join(dir, "chats");
+	const chatsDir = path.join(/* turbopackIgnore: true */ dir, "chats");
 	let names = [];
 	try {
 		names = fs.readdirSync(chatsDir).filter((name) => name.endsWith(".json"));
@@ -299,7 +299,7 @@ export function checkDataDir(dir) {
  * @param {string} dataDir */
 export function countChats(dataDir) {
 	try {
-		return fs.readdirSync(path.join(dataDir, "chats")).filter((name) => name.endsWith(".json")).length;
+		return fs.readdirSync(path.join(/* turbopackIgnore: true */ dataDir, "chats")).filter((name) => name.endsWith(".json")).length;
 	} catch (error) {
 		if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") return 0;
 		throw error;
