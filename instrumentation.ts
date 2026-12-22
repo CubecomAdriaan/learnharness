@@ -12,6 +12,10 @@ export async function register() {
 			console.error(`[remote-access] ${(error as Error).message} Refusing to start.`);
 			process.exit(1);
 		}
+		// Node's 250 ms per-address default abandons slow IPv4 connects on DNS64 networks with no IPv6 route.
+		(await import("node:net")).setDefaultAutoSelectFamilyAttemptTimeout(2000);
+		const { initializeModelCatalog } = await import("./src/server/remote-model-catalog.ts");
+		initializeModelCatalog();
 		const { initializePlugins } = await import("./src/server/plugins.ts");
 		try { await initializePlugins(); }
 		catch (error) { console.error("[plugins] Initialization failed; plugin management will report the error:", error); }
